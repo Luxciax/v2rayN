@@ -1,0 +1,31 @@
+name: Windows x64 routing build
+on:
+  push:
+    branches: [fix/routing-sub-chain]
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Publish self-contained WPF client and updater
+        working-directory: v2rayN
+        run: |
+          dotnet publish ./AmazTool/AmazTool.csproj -c Release -r win-x64 --self-contained true -p:PublishTrimmed=true -p:IsAot=false -o ../dist
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          dotnet publish ./v2rayN.Windows/v2rayN.Windows.csproj -c Release -r win-x64 --self-contained true -o ../dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: v2rayN-8.0.7-routing-windows-x64
+          path: |
+            dist/
+            !dist/**/*.pdb
+          if-no-files-found: error
+          retention-days: 14
