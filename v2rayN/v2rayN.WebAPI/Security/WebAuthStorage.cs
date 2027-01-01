@@ -6,7 +6,7 @@ internal static class WebAuthStorage
     {
         var directory = Path.Combine(startupPath, "WebAPIData");
         Directory.CreateDirectory(directory);
-        if (OperatingSystem.IsLinux())
+        if (!OperatingSystem.IsWindows())
         {
             File.SetUnixFileMode(directory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         }
@@ -37,7 +37,7 @@ internal static class WebAuthStorage
             File.Delete(legacyConfigPath);
         }
 
-        if (OperatingSystem.IsLinux() && File.Exists(authPath))
+        if (!OperatingSystem.IsWindows() && File.Exists(authPath))
         {
             File.SetUnixFileMode(authPath, UnixFileMode.UserRead | UnixFileMode.UserWrite);
         }

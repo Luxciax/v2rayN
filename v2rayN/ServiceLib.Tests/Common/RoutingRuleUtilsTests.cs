@@ -162,6 +162,19 @@ public class RoutingRuleUtilsTests
     }
 
     [Test]
+    public async Task Normalize_CatchAllWithProfileId_PreservesFinalOutboundProfileId()
+    {
+        var catchAll = RoutingRule(outboundTag: "Tokyo-01");
+        catchAll.OutboundProfileId = "profile-tokyo-1";
+
+        var result = RoutingRuleUtils.Normalize([catchAll], null);
+
+        await result.Changed.Should().BeTrue();
+        await result.FinalOutboundTag.Should().BeEqualTo("Tokyo-01");
+        await result.FinalOutboundProfileId.Should().BeEqualTo("profile-tokyo-1");
+    }
+
+    [Test]
     public async Task GetFinalOutboundTag_UsesStoredValueOrProxy()
     {
         await RoutingRuleUtils.GetFinalOutboundTag(null).Should().BeEqualTo(Global.ProxyTag);

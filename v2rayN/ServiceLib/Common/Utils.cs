@@ -1389,12 +1389,7 @@ public class Utils
             return string.Empty;
         }
 
-        if (fileName.Contains(' '))
-        {
-            fileName = fileName.AppendQuotes();
-        }
-        var arg = new List<string>() { "-c", $"chmod +x {fileName}" };
-        return await GetCliWrapOutput(Global.LinuxBash, arg);
+        return await GetCliWrapOutput("chmod", ["+x", "--", fileName]);
     }
 
     public static bool SetUnixFileMode(string? fileName)

@@ -23,6 +23,8 @@ public class RoutingItem
     /// </summary>
     public string FinalOutboundTag { get; set; }
 
+    public string? FinalOutboundProfileId { get; set; }
+
     public int Sort { get; set; }
     public bool IsActive { get; set; }
 }

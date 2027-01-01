@@ -14,6 +14,7 @@ public class CoreManager
 
     private ProcessService? _processService;
     private ProcessService? _processPreService;
+    private readonly SemaphoreSlim _coreLock = new(1, 1);
     private bool _linuxSudo = false;
     private Func<bool, string, Task>? _updateFunc;
     private const string _tag = "CoreHandler";
@@ -70,46 +71,59 @@ public class CoreManager
             return;
         }
 
-        var node = mainContext.Node;
-        var fileName = Utils.GetBinConfigPath(Global.CoreConfigFileName);
-        var result = await CoreConfigHandler.GenerateClientConfig(mainContext, fileName);
-        if (result.Success != true)
+        await _coreLock.WaitAsync();
+        try
         {
-            await UpdateFunc(true, result.Msg);
-            return;
-        }
+            var node = mainContext.Node;
+            var fileName = Utils.GetBinConfigPath(Global.CoreConfigFileName);
+            var result = await CoreConfigHandler.GenerateClientConfig(mainContext, fileName);
+            if (result.Success != true)
+            {
+                await UpdateFunc(true, result.Msg);
+                return;
+            }
 
-        await UpdateFunc(false, $"{node.GetSummary()}");
-        await UpdateFunc(false, $"{Utils.GetRuntimeInfo()}");
-        await UpdateFunc(false, string.Format(ResUI.StartService, DateTime.Now.ToString("yyyy/MM/dd HH:mm:ss")));
-        await CoreStop();
-        await Task.Delay(100);
-
-        if (Utils.IsWindows() && (mainContext?.IsTunEnabled == true || preContext?.IsTunEnabled == true))
-        {
+            await UpdateFunc(false, $"{node.GetSummary()}");
+            await UpdateFunc(false, $"{Utils.GetRuntimeInfo()}");
+            await UpdateFunc(false, string.Format(ResUI.StartService, DateTime.Now.ToString("yyyy/MM/dd HH:mm:ss")));
+            await CoreStopInternal();
             await Task.Delay(100);
-            await WindowsUtils.RemoveTunDevice();
+
+            if (Utils.IsWindows() && (mainContext?.IsTunEnabled == true || preContext?.IsTunEnabled == true))
+            {
+                await Task.Delay(100);
+                await WindowsUtils.RemoveTunDevice();
+            }
+
+            if (!await CoreStart(mainContext))
+            {
+                return;
+            }
+
+            AppManager.Instance.RunningCoreType = mainContext.RunCoreType;
+
+            await WaitForProxyPort(preContext);
+            if (!await CoreStartPreService(preContext))
+            {
+                // Keep the ordinary proxy core available when only the optional TUN
+                // protection core failed. The error is reported above and the caller
+                // must not treat this as a successful TUN startup.
+                return;
+            }
+
+            if (preContext != null)
+            {
+                AppManager.Instance.RunningCoreType = preContext.RunCoreType;
+            }
+
+            if (_processService != null)
+            {
+                await UpdateFunc(true, $"{node.GetSummary()}");
+            }
         }
-
-        if (!await CoreStart(mainContext))
+        finally
         {
-            return;
-        }
-
-        await WaitForProxyPort(preContext);
-        if (!await CoreStartPreService(preContext))
-        {
-            // Keep the ordinary proxy core available when only the optional TUN
-            // protection core failed. The error is reported above and the caller
-            // must not treat this as a successful TUN startup.
-            return;
-        }
-
-        AppManager.Instance.RunningCoreType = preContext?.RunCoreType ?? mainContext.RunCoreType;
-
-        if (_processService != null)
-        {
-            await UpdateFunc(true, $"{node.GetSummary()}");
+            _coreLock.Release();
         }
     }
 
@@ -155,6 +169,19 @@ public class CoreManager
     }
 
     public async Task CoreStop()
+    {
+        await _coreLock.WaitAsync();
+        try
+        {
+            await CoreStopInternal();
+        }
+        finally
+        {
+            _coreLock.Release();
+        }
+    }
+
+    private async Task CoreStopInternal()
     {
         try
         {
@@ -239,7 +266,7 @@ public class CoreManager
 
     private async Task UpdateFunc(bool notify, string msg)
     {
-        await _updateFunc?.Invoke(notify, msg);
+        await (_updateFunc?.Invoke(notify, msg) ?? Task.CompletedTask);
     }
 
     private static async Task WaitForProxyPort(CoreConfigContext? preContext)
@@ -381,6 +408,7 @@ public class CoreManager
 
         if (procService is null or { HasExited: true })
         {
+            procService?.Dispose();
             throw new Exception(ResUI.FailedToRunCore);
         }
         AddProcessJob(procService.Handle);

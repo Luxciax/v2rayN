@@ -9,7 +9,8 @@ public class CoreAdminManager
     public static CoreAdminManager Instance => _instance.Value;
     private Config _config;
     private Func<bool, string, Task>? _updateFunc;
-    private int _linuxSudoPid = -1;
+    private readonly object _sudoPidLock = new();
+    private readonly HashSet<int> _linuxSudoPids = [];
     private const string _tag = "CoreAdminHandler";
 
     public async Task Init(Config config, Func<bool, string, Task> updateFunc)
@@ -26,19 +27,24 @@ public class CoreAdminManager
 
     private async Task UpdateFunc(bool notify, string msg)
     {
-        await _updateFunc?.Invoke(notify, msg);
+        await (_updateFunc?.Invoke(notify, msg) ?? Task.CompletedTask);
+    }
+
+    private static string EscapeShellArg(string value)
+    {
+        return $"'{value.Replace("'", "'\\''")}'";
     }
 
     public async Task<ProcessService?> RunProcessAsLinuxSudo(string fileName, CoreInfo coreInfo, string configPath)
     {
         StringBuilder sb = new();
         sb.AppendLine("#!/bin/bash");
-        var cmdLine = $"{fileName.AppendQuotes()} {string.Format(coreInfo.Arguments, Utils.GetBinConfigPath(configPath).AppendQuotes())}";
+        var cmdLine = $"{EscapeShellArg(fileName)} {string.Format(coreInfo.Arguments, EscapeShellArg(Utils.GetBinConfigPath(configPath)))}";
 
         // Passing environment variables to the sudo command, here it only xray or sing-box.
         if (coreInfo.Environment.Count > 0)
         {
-            var envArgs = string.Join(" ", coreInfo.Environment.Where(kv => kv.Value.IsNotEmpty()).Select(kv => $"{kv.Key}={kv.Value.AppendQuotes()}"));
+            var envArgs = string.Join(" ", coreInfo.Environment.Where(kv => kv.Value.IsNotEmpty()).Select(kv => $"{kv.Key}={EscapeShellArg(kv.Value!)}"));
             sb.AppendLine($"exec sudo -S -- env {envArgs} {cmdLine}");
         }
         else
@@ -62,35 +68,51 @@ public class CoreAdminManager
 
         if (procService is null or { HasExited: true })
         {
+            procService?.Dispose();
             throw new Exception(ResUI.FailedToRunCore);
         }
-        _linuxSudoPid = procService.Id;
+
+        lock (_sudoPidLock)
+        {
+            _linuxSudoPids.Add(procService.Id);
+        }
 
         return procService;
     }
 
     public async Task KillProcessAsLinuxSudo()
     {
-        if (_linuxSudoPid < 0)
+        List<int> pids;
+        lock (_sudoPidLock)
         {
-            return;
+            if (_linuxSudoPids.Count == 0)
+            {
+                return;
+            }
+            pids = [.. _linuxSudoPids];
+            _linuxSudoPids.Clear();
         }
 
         try
         {
             var shellFileName = Utils.IsMacOS() ? Global.KillAsSudoOSXShellFileName : Global.KillAsSudoLinuxShellFileName;
             var shFilePath = await FileUtils.CreateLinuxShellFile("kill_as_sudo.sh", EmbedUtils.GetEmbedText(shellFileName), true);
-            if (shFilePath.Contains(' '))
+            foreach (var pid in pids)
             {
-                shFilePath = shFilePath.AppendQuotes();
-            }
-            var arg = new List<string>() { "-c", $"sudo -S {shFilePath} {_linuxSudoPid}" };
-            var result = await Cli.Wrap(Global.LinuxBash)
-                .WithArguments(arg)
-                .WithStandardInputPipe(PipeSource.FromString(AppManager.Instance.LinuxSudoPwd))
-                .ExecuteBufferedAsync();
+                try
+                {
+                    var result = await Cli.Wrap("sudo")
+                        .WithArguments(["-S", "--", shFilePath, pid.ToString()])
+                        .WithStandardInputPipe(PipeSource.FromString(AppManager.Instance.LinuxSudoPwd))
+                        .ExecuteBufferedAsync();
 
-            await UpdateFunc(false, result.StandardOutput.ToString());
+                    await UpdateFunc(false, result.StandardOutput.ToString());
+                }
+                catch (Exception ex)
+                {
+                    Logging.SaveLog(_tag, ex);
+                }
+            }
 
             await Task.Delay(1000); // Wait for a second to ensure the process is killed
         }
@@ -98,7 +120,5 @@ public class CoreAdminManager
         {
             Logging.SaveLog(_tag, ex);
         }
-
-        _linuxSudoPid = -1;
     }
 }

@@ -1,6 +1,11 @@
 namespace ServiceLib.Common;
 
-public record RoutingRuleNormalizeResult(List<RulesItem> Rules, string? FinalOutboundTag, bool Changed, int RemovedCount);
+public record RoutingRuleNormalizeResult(
+    List<RulesItem> Rules,
+    string? FinalOutboundTag,
+    bool Changed,
+    int RemovedCount,
+    string? FinalOutboundProfileId = null);
 
 public static class RoutingRuleUtils
 {
@@ -48,20 +53,28 @@ public static class RoutingRuleUtils
     /// Moves the first catch-all rule to the final outbound and drops the routing rules that
     /// became unreachable. DNS rules are kept because they are consumed by the DNS generators.
     /// </summary>
-    public static RoutingRuleNormalizeResult Normalize(List<RulesItem>? rules, string? existingFinal = null)
+    public static RoutingRuleNormalizeResult Normalize(
+        List<RulesItem>? rules,
+        string? existingFinal = null,
+        string? existingFinalProfileId = null)
     {
         var list = rules ?? [];
         var index = list.FindIndex(it => IsCatchAllRule(it));
         if (index < 0)
         {
-            return new(list, existingFinal.NullIfEmpty(), false, 0);
+            return new(list, existingFinal.NullIfEmpty(), false, 0, existingFinalProfileId.NullIfEmpty());
         }
 
-        var finalTag = list[index].OutboundTag.NullIfEmpty() ?? existingFinal.NullIfEmpty() ?? Global.ProxyTag;
+        var catchAll = list[index];
+        var catchAllTag = catchAll.OutboundTag.NullIfEmpty();
+        var finalTag = catchAllTag ?? existingFinal.NullIfEmpty() ?? Global.ProxyTag;
+        var finalProfileId = catchAllTag is not null || catchAll.OutboundProfileId.IsNotEmpty()
+            ? catchAll.OutboundProfileId.NullIfEmpty()
+            : existingFinalProfileId.NullIfEmpty();
         var normalized = list.Take(index)
             .Concat(list.Skip(index + 1).Where(it => it.RuleType == ERuleType.DNS))
             .ToList();
 
-        return new(normalized, finalTag, true, list.Count - normalized.Count);
+        return new(normalized, finalTag, true, list.Count - normalized.Count, finalProfileId);
     }
 }
