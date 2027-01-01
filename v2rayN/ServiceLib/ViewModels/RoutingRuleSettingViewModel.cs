@@ -10,6 +10,8 @@ public partial class RoutingRuleSettingViewModel : MyReactiveObject, ICloseable
     public Interaction<RxVoid, string?> BrowseRulesFileInteraction { get; } = new();
 
     private List<RulesItem> _rules;
+    private string? _finalOutboundProfileId;
+    private string? _finalOutboundProfileTag;
 
     [Reactive]
     public partial RoutingItem SelectedRouting { get; set; }
@@ -100,6 +102,8 @@ public partial class RoutingRuleSettingViewModel : MyReactiveObject, ICloseable
         SelectedSource = new();
         SelectedRouting = routingItem;
         FinalOutboundTag = RoutingRuleUtils.GetFinalOutboundTag(routingItem);
+        _finalOutboundProfileId = routingItem.FinalOutboundProfileId.NullIfEmpty();
+        _finalOutboundProfileTag = FinalOutboundTag;
         _rules = routingItem.Id.IsNullOrEmpty() ? [] : JsonUtils.Deserialize<List<RulesItem>>(SelectedRouting.RuleSet);
 
         RefreshRulesItems();
@@ -193,6 +197,7 @@ public partial class RoutingRuleSettingViewModel : MyReactiveObject, ICloseable
             {
                 var item2 = JsonUtils.DeepCopy(it);
                 item2.Id = null;
+                item2.OutboundProfileId = null;
                 lst.Add(item2 ?? new());
             }
         }
@@ -248,6 +253,10 @@ public partial class RoutingRuleSettingViewModel : MyReactiveObject, ICloseable
         NormalizeRules();
         var item = SelectedRouting;
         item.FinalOutboundTag = FinalOutboundTag.NullIfEmpty() ?? Global.ProxyTag;
+        item.FinalOutboundProfileId = string.Equals(item.FinalOutboundTag, _finalOutboundProfileTag, StringComparison.Ordinal)
+            && !Global.OutboundTags.Contains(item.FinalOutboundTag)
+            ? _finalOutboundProfileId
+            : null;
         foreach (var it in _rules)
         {
             it.Id = Utils.GetGuid(false);
@@ -366,13 +375,15 @@ public partial class RoutingRuleSettingViewModel : MyReactiveObject, ICloseable
     /// </summary>
     private void NormalizeRules()
     {
-        var normalized = RoutingRuleUtils.Normalize(_rules, FinalOutboundTag);
+        var normalized = RoutingRuleUtils.Normalize(_rules, FinalOutboundTag, _finalOutboundProfileId);
         if (!normalized.Changed)
         {
             return;
         }
         _rules = normalized.Rules;
         FinalOutboundTag = normalized.FinalOutboundTag.NullIfEmpty() ?? Global.ProxyTag;
+        _finalOutboundProfileId = normalized.FinalOutboundProfileId;
+        _finalOutboundProfileTag = FinalOutboundTag;
         RefreshRulesItems();
         NoticeManager.Instance.Enqueue(ResUI.RoutingRuleCatchAllMigrated);
     }

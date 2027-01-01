@@ -112,7 +112,7 @@ public class ProcessService : IDisposable
         }
         catch (Exception ex)
         {
-            await _updateFunc?.Invoke(true, ex.Message);
+            await (_updateFunc?.Invoke(true, ex.Message) ?? Task.CompletedTask);
         }
     }
 

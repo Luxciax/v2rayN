@@ -13,7 +13,7 @@ public class UpdateService(DownloadService downloadService, Config config, Func<
         var url = string.Empty;
         var fileName = string.Empty;
 
-        downloadService.UpdateCompleted += (sender2, args) =>
+        EventHandler<UpdateResult> onUpdateCompleted = (sender2, args) =>
         {
             if (args.Success)
             {
@@ -25,7 +25,7 @@ public class UpdateService(DownloadService downloadService, Config config, Func<
                 _ = UpdateFunc(false, args.Msg);
             }
         };
-        downloadService.Error += (sender2, args) =>
+        ErrorEventHandler onError = (sender2, args) =>
         {
             var ex = args.GetException();
             var message = ex.Message;
@@ -36,20 +36,30 @@ public class UpdateService(DownloadService downloadService, Config config, Func<
             _ = UpdateFunc(false, message);
         };
 
-        await UpdateFunc(false, string.Format(ResUI.MsgStartUpdating, ECoreType.v2rayN));
-        var result = await CheckUpdateAsync(ECoreType.v2rayN, preRelease, cancellationToken);
-        if (result.Success)
+        downloadService.UpdateCompleted += onUpdateCompleted;
+        downloadService.Error += onError;
+        try
         {
-            await UpdateFunc(false, string.Format(ResUI.MsgParsingSuccessfully, ECoreType.v2rayN));
-            await UpdateFunc(false, result.Msg);
+            await UpdateFunc(false, string.Format(ResUI.MsgStartUpdating, ECoreType.v2rayN));
+            var result = await CheckUpdateAsync(ECoreType.v2rayN, preRelease, cancellationToken);
+            if (result.Success)
+            {
+                await UpdateFunc(false, string.Format(ResUI.MsgParsingSuccessfully, ECoreType.v2rayN));
+                await UpdateFunc(false, result.Msg);
 
-            url = result.Url!;
-            fileName = Utils.GetTempPath(Utils.GetGuid());
-            await downloadService.DownloadFileAsync(new() { FileUrl = url, FilePath = fileName }, cancellationToken);
+                url = result.Url!;
+                fileName = Utils.GetTempPath(Utils.GetGuid());
+                await downloadService.DownloadFileAsync(new() { FileUrl = url, FilePath = fileName }, cancellationToken);
+            }
+            else
+            {
+                await UpdateFunc(false, result.Msg);
+            }
         }
-        else
+        finally
         {
-            await UpdateFunc(false, result.Msg);
+            downloadService.UpdateCompleted -= onUpdateCompleted;
+            downloadService.Error -= onError;
         }
     }
 
@@ -58,7 +68,7 @@ public class UpdateService(DownloadService downloadService, Config config, Func<
         var url = string.Empty;
         var fileName = string.Empty;
 
-        downloadService.UpdateCompleted += (sender2, args) =>
+        EventHandler<UpdateResult> onUpdateCompleted = (sender2, args) =>
         {
             if (args.Success)
             {
@@ -79,7 +89,7 @@ public class UpdateService(DownloadService downloadService, Config config, Func<
                 _ = UpdateFunc(false, args.Msg);
             }
         };
-        downloadService.Error += (sender2, args) =>
+        ErrorEventHandler onError = (sender2, args) =>
         {
             var ex = args.GetException();
             var message = ex.Message;
@@ -90,24 +100,34 @@ public class UpdateService(DownloadService downloadService, Config config, Func<
             _ = UpdateFunc(false, message);
         };
 
-        await UpdateFunc(false, string.Format(ResUI.MsgStartUpdating, type));
-        var result = await CheckUpdateAsync(type, preRelease, cancellationToken);
-        if (result.Success)
+        downloadService.UpdateCompleted += onUpdateCompleted;
+        downloadService.Error += onError;
+        try
         {
-            await UpdateFunc(false, string.Format(ResUI.MsgParsingSuccessfully, type));
-            await UpdateFunc(false, result.Msg);
-
-            url = result.Url!;
-            var ext = url.Contains(".tar.gz") ? ".tar.gz" : Path.GetExtension(url);
-            fileName = Utils.GetTempPath(Utils.GetGuid() + ext);
-            await downloadService.DownloadFileAsync(new() { FileUrl = url, FilePath = fileName }, cancellationToken);
-        }
-        else
-        {
-            if (!result.Msg.IsNullOrEmpty())
+            await UpdateFunc(false, string.Format(ResUI.MsgStartUpdating, type));
+            var result = await CheckUpdateAsync(type, preRelease, cancellationToken);
+            if (result.Success)
             {
+                await UpdateFunc(false, string.Format(ResUI.MsgParsingSuccessfully, type));
                 await UpdateFunc(false, result.Msg);
+
+                url = result.Url!;
+                var ext = url.Contains(".tar.gz") ? ".tar.gz" : Path.GetExtension(url);
+                fileName = Utils.GetTempPath(Utils.GetGuid() + ext);
+                await downloadService.DownloadFileAsync(new() { FileUrl = url, FilePath = fileName }, cancellationToken);
             }
+            else
+            {
+                if (!result.Msg.IsNullOrEmpty())
+                {
+                    await UpdateFunc(false, result.Msg);
+                }
+            }
+        }
+        finally
+        {
+            downloadService.UpdateCompleted -= onUpdateCompleted;
+            downloadService.Error -= onError;
         }
     }
 
@@ -520,7 +540,7 @@ public class UpdateService(DownloadService downloadService, Config config, Func<
             });
         }
 
-        downloadService.UpdateCompleted += (sender2, args) =>
+        EventHandler<UpdateResult> onUpdateCompleted = (sender2, args) =>
         {
             if (args.Success)
             {
@@ -555,7 +575,7 @@ public class UpdateService(DownloadService downloadService, Config config, Func<
                 _ = UpdateFunc(false, args.Msg);
             }
         };
-        downloadService.Error += (sender2, args) =>
+        ErrorEventHandler onError = (sender2, args) =>
         {
             var ex = args.GetException();
             var message = ex.Message;
@@ -566,13 +586,23 @@ public class UpdateService(DownloadService downloadService, Config config, Func<
             _ = UpdateFunc(false, message);
         };
 
-        await downloadService.DownloadSmallFilesAsync(tmpFileRequests, cancellationToken);
+        downloadService.UpdateCompleted += onUpdateCompleted;
+        downloadService.Error += onError;
+        try
+        {
+            await downloadService.DownloadSmallFilesAsync(tmpFileRequests, cancellationToken);
+        }
+        finally
+        {
+            downloadService.UpdateCompleted -= onUpdateCompleted;
+            downloadService.Error -= onError;
+        }
     }
 
     #endregion Geo private
 
     private async Task UpdateFunc(bool notify, string msg)
     {
-        await _updateFunc?.Invoke(notify, msg);
+        await (_updateFunc?.Invoke(notify, msg) ?? Task.CompletedTask);
     }
 }

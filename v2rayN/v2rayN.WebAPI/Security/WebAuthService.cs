@@ -198,7 +198,7 @@ public sealed class WebAuthService
                 Share = FileShare.None,
                 Options = FileOptions.WriteThrough,
             };
-            if (OperatingSystem.IsLinux())
+            if (!OperatingSystem.IsWindows())
             {
                 options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
             }
@@ -211,7 +211,7 @@ public sealed class WebAuthService
                 stream.Flush(flushToDisk: true);
             }
 
-            if (OperatingSystem.IsLinux())
+            if (!OperatingSystem.IsWindows())
             {
                 File.SetUnixFileMode(temporaryPath, UnixFileMode.UserRead | UnixFileMode.UserWrite);
             }

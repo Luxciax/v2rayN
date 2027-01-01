@@ -2231,11 +2231,12 @@ public static class ConfigDbHandler
             item.Id = Utils.GetGuid(false);
         }
 
-        var normalized = RoutingRuleUtils.Normalize(lstRules, routingItem.FinalOutboundTag);
+        var normalized = RoutingRuleUtils.Normalize(lstRules, routingItem.FinalOutboundTag, routingItem.FinalOutboundProfileId);
         if (normalized.Changed)
         {
             // A catch-all rule is the fallback outbound, not a rule.
             routingItem.FinalOutboundTag = normalized.FinalOutboundTag;
+            routingItem.FinalOutboundProfileId = normalized.FinalOutboundProfileId;
             Logging.SaveLog($"AddBatchRoutingRules: {routingItem.Remarks} final={routingItem.FinalOutboundTag}, removed {normalized.RemovedCount} rule(s)");
         }
 
@@ -2856,13 +2857,14 @@ public static class ConfigDbHandler
                 }
 
                 var rules = JsonUtils.Deserialize<List<RulesItem>>(item.RuleSet);
-                var normalized = RoutingRuleUtils.Normalize(rules, item.FinalOutboundTag);
+                var normalized = RoutingRuleUtils.Normalize(rules, item.FinalOutboundTag, item.FinalOutboundProfileId);
                 if (!normalized.Changed)
                 {
                     continue;
                 }
 
                 item.FinalOutboundTag = normalized.FinalOutboundTag;
+                item.FinalOutboundProfileId = normalized.FinalOutboundProfileId;
                 item.RuleNum = normalized.Rules.Count;
                 item.RuleSet = JsonUtils.Serialize(normalized.Rules, false);
                 await SaveRoutingItem(item);

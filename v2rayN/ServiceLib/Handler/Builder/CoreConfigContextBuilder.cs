@@ -81,7 +81,8 @@ public class CoreConfigContextBuilder
         NodeValidatorResult validatorResult)
     {
         if ((context.RoutingItem?.RuleSet.IsNullOrEmpty() ?? true)
-            && context.RoutingItem?.FinalOutboundTag.IsNotEmpty() != true)
+            && context.RoutingItem?.FinalOutboundTag.IsNotEmpty() != true
+            && context.RoutingItem?.FinalOutboundProfileId.IsNotEmpty() != true)
         {
             return context;
         }
@@ -103,11 +104,12 @@ public class CoreConfigContextBuilder
         }
 
         if (routing is not null
-            && routing.FinalOutboundTag.IsNotEmpty()
-            && !Global.OutboundTags.Contains(routing.FinalOutboundTag))
+            && (routing.FinalOutboundProfileId.IsNotEmpty()
+                || (routing.FinalOutboundTag.IsNotEmpty()
+                    && !Global.OutboundTags.Contains(routing.FinalOutboundTag))))
         {
             routing.FinalOutboundTag = await ResolveRoutingOutboundAsync(
-                context, routing.FinalOutboundTag, null, true, validatorResult);
+                context, routing.FinalOutboundTag, null, true, validatorResult, routing.FinalOutboundProfileId);
         }
 
         return context;
@@ -121,7 +123,7 @@ public class CoreConfigContextBuilder
         NodeValidatorResult validatorResult,
         string? profileId = null)
     {
-        if (outboundTag.IsNullOrEmpty())
+        if (outboundTag.IsNullOrEmpty() && profileId.IsNullOrEmpty())
         {
             validatorResult.Warnings.Add(string.Format(ResUI.MsgRoutingRuleEmptyOutboundTag, remarks));
             return Global.ProxyTag;
@@ -408,6 +410,15 @@ public class CoreConfigContextBuilder
             {
                 result.Warnings.Add(string.Format(ResUI.MsgSubscriptionNextProfileNotFound, subItem.NextProfile));
             }
+        }
+
+        if (prevNode?.IndexId == node.IndexId)
+        {
+            prevNode = null;
+        }
+        if (nextNode?.IndexId == node.IndexId)
+        {
+            nextNode = null;
         }
 
         if (prevNode is null && nextNode is null)
