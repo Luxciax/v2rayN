@@ -143,7 +143,8 @@ public static class AutoStartupHandler
 
         try
         {
-            File.WriteAllText(taskXmlFileName, taskXml);
+            // Match the UTF-16 declaration in TaskXmlTemplate for non-ASCII paths.
+            File.WriteAllText(taskXmlFileName, taskXml, System.Text.Encoding.Unicode);
 
             RunSchtasks(BuildCreateSchtasksArguments(taskName, taskXmlFileName));
         }
