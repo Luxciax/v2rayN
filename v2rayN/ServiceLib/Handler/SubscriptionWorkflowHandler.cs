@@ -2,6 +2,8 @@ namespace ServiceLib.Handler;
 
 public class SubscriptionWorkflowHandler(Config config, Func<bool, string, Task> updateFunc)
 {
+    public HashSet<string> UpdatedSubIds { get; } = [];
+
     public async Task<bool> RunAsync(SubscriptionWorkflowItem options)
     {
         ArgumentNullException.ThrowIfNull(options);
@@ -16,14 +18,14 @@ public class SubscriptionWorkflowHandler(Config config, Func<bool, string, Task>
         var autoRemove = options.AutoRemoveInvalidAfterTest;
         var autoSort = options.AutoSortAfterTest;
         var subscriptionHandler = new SubscriptionHandler(config, options.UseProxy, updateFunc);
-        var updatedSubIds = new List<string>();
+        UpdatedSubIds.Clear();
         var success = true;
 
         foreach (var subId in subIds)
         {
             if (await subscriptionHandler.UpdateProcess(subId))
             {
-                updatedSubIds.Add(subId);
+                UpdatedSubIds.Add(subId);
             }
             else
             {
@@ -31,12 +33,12 @@ public class SubscriptionWorkflowHandler(Config config, Func<bool, string, Task>
             }
         }
 
-        if ((!autoTest && !autoRemove && !autoSort) || updatedSubIds.Count == 0)
+        if ((!autoTest && !autoRemove && !autoSort) || UpdatedSubIds.Count == 0)
         {
             return success;
         }
 
-        foreach (var subId in updatedSubIds)
+        foreach (var subId in UpdatedSubIds)
         {
             var profiles = await ConfigDbQuery.ProfileItems(subId)
                 ?? throw new InvalidOperationException($"Could not query profiles for subscription '{subId}'.");

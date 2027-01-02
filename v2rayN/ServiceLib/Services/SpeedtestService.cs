@@ -263,19 +263,19 @@ public class SpeedtestService(Config config, Func<SpeedTestResult, Task> updateF
 
         //Retest the failed part
         var pageSizeNext = pageSize / 2;
-        if (lstFailed.Count > 0 && pageSizeNext > 0)
+        if (lstFailed.Count > 0)
         {
             ct.ThrowIfCancellationRequested();
 
             await UpdateFunc("", string.Format(ResUI.SpeedtestingTestFailedPart, lstFailed.Count));
 
-            if (pageSizeNext > _config.SpeedTestItem.MixedConcurrencyCount)
+            if (pageSizeNext > 0 && pageSizeNext > _config.SpeedTestItem.MixedConcurrencyCount)
             {
                 await RunRealPingBatchAsync(lstFailed, completedIds, pageSizeNext, ct);
             }
             else
             {
-                await RunMixedTestAsync(lstSelected, completedIds, _config.SpeedTestItem.MixedConcurrencyCount, false, ct);
+                await RunMixedTestAsync(lstFailed, completedIds, _config.SpeedTestItem.MixedConcurrencyCount, false, ct);
             }
         }
     }
@@ -292,6 +292,10 @@ public class SpeedtestService(Config config, Func<SpeedTestResult, Task> updateF
                 return false;
             }
             await Task.Delay(1000, ct);
+            if (processService.HasExited)
+            {
+                return false;
+            }
 
             var parallelOptions = new ParallelOptions
             {
@@ -303,6 +307,7 @@ public class SpeedtestService(Config config, Func<SpeedTestResult, Task> updateF
             {
                 if (!it.AllowTest)
                 {
+                    ProfileExManager.Instance.SetTestDelay(it.IndexId, 0);
                     await UpdateFunc(it.IndexId, ResUI.SpeedtestingSkip);
                     completedIds.TryAdd(it.IndexId, 0);
                     return;
@@ -329,12 +334,16 @@ public class SpeedtestService(Config config, Func<SpeedTestResult, Task> updateF
         catch (Exception ex)
         {
             Logging.SaveLog(_tag, ex);
+            return false;
         }
         finally
         {
             if (processService != null)
             {
-                await processService?.StopAsync();
+                using (processService)
+                {
+                    await processService.StopAsync();
+                }
             }
         }
         return true;
@@ -367,7 +376,17 @@ public class SpeedtestService(Config config, Func<SpeedTestResult, Task> updateF
 
             await UpdateFunc("", string.Format(ResUI.SpeedtestingTestFailedPart, lstFailed.Count));
 
-            await RunUdpTestAsync(lstFailed, completedIds, ct);
+            // A failed page may contain multiple core types. Keep their configs separate.
+            foreach (var batch in GetTestBatchItem(lstFailed, Math.Max(1, pageSize / 2)))
+            {
+                if (!await RunUdpTestAsync(batch, completedIds, ct))
+                {
+                    foreach (var item in batch)
+                    {
+                        await ReportCoreFailure(item, completedIds);
+                    }
+                }
+            }
         }
     }
 
@@ -383,6 +402,10 @@ public class SpeedtestService(Config config, Func<SpeedTestResult, Task> updateF
                 return false;
             }
             await Task.Delay(1000, ct);
+            if (processService.HasExited)
+            {
+                return false;
+            }
 
             var parallelOptions = new ParallelOptions
             {
@@ -394,6 +417,7 @@ public class SpeedtestService(Config config, Func<SpeedTestResult, Task> updateF
             {
                 if (!it.AllowTest)
                 {
+                    ProfileExManager.Instance.SetTestDelay(it.IndexId, 0);
                     await UpdateFunc(it.IndexId, ResUI.SpeedtestingSkip);
                     completedIds.TryAdd(it.IndexId, 0);
                     return;
@@ -420,15 +444,28 @@ public class SpeedtestService(Config config, Func<SpeedTestResult, Task> updateF
         catch (Exception ex)
         {
             Logging.SaveLog(_tag, ex);
+            return false;
         }
         finally
         {
             if (processService != null)
             {
-                await processService?.StopAsync();
+                using (processService)
+                {
+                    await processService.StopAsync();
+                }
             }
         }
         return true;
+    }
+
+    private async Task ReportCoreFailure(ServerTestItem item, ConcurrentDictionary<string, byte> completedIds)
+    {
+        // A local process failure says nothing about reachability. Do not leave a stale
+        // -1 for the subscription workflow to interpret as a failed remote server.
+        ProfileExManager.Instance.SetTestDelay(item.IndexId, 0);
+        await UpdateFunc(item.IndexId, ResUI.FailedToRunCore);
+        completedIds.TryAdd(item.IndexId, 0);
     }
 
     private async Task RunMixedTestAsync(List<ServerTestItem> selecteds,
@@ -451,11 +488,16 @@ public class SpeedtestService(Config config, Func<SpeedTestResult, Task> updateF
                 processService = await CoreManager.Instance.LoadCoreConfigSpeedtest(it);
                 if (processService is null)
                 {
-                    await UpdateFunc(it.IndexId, "", ResUI.FailedToRunCore);
+                    await ReportCoreFailure(it, completedIds);
                     return;
                 }
 
                 await Task.Delay(1000, innerCt);
+                if (processService.HasExited)
+                {
+                    await ReportCoreFailure(it, completedIds);
+                    return;
+                }
 
                 var delay = await DoRealPing(it, completedIds, innerCt);
                 if (blSpeedTest)
@@ -477,12 +519,19 @@ public class SpeedtestService(Config config, Func<SpeedTestResult, Task> updateF
             catch (Exception ex)
             {
                 Logging.SaveLog(_tag, ex);
+                if (!completedIds.ContainsKey(it.IndexId))
+                {
+                    await ReportCoreFailure(it, completedIds);
+                }
             }
             finally
             {
                 if (processService != null)
                 {
-                    await processService.StopAsync();
+                    using (processService)
+                    {
+                        await processService.StopAsync();
+                    }
                 }
             }
         });

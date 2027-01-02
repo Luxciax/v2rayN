@@ -118,14 +118,13 @@ public partial class SubscriptionWorkflowViewModel : MyReactiveObject
 
     private async Task ExecuteWorkflowAsync(SubscriptionWorkflowItem options, string? previousIndexId)
     {
+        var handler = new SubscriptionWorkflowHandler(_config, (_, message) =>
+        {
+            NoticeManager.Instance.SendMessageEx(message);
+            return Task.CompletedTask;
+        });
         try
         {
-            var handler = new SubscriptionWorkflowHandler(_config, (_, message) =>
-            {
-                NoticeManager.Instance.SendMessageEx(message);
-                return Task.CompletedTask;
-            });
-
             var success = await Task.Run(() => handler.RunAsync(options));
             var resultMessage = ResUI.LvSubscriptionWorkflowCompleted;
             NoticeManager.Instance.SendMessageAndEnqueue(resultMessage);
@@ -138,7 +137,7 @@ public partial class SubscriptionWorkflowViewModel : MyReactiveObject
         finally
         {
             _profilesViewModel.RefreshServersRequested.Publish();
-            if (_config.IndexId != previousIndexId)
+            if (_config.IndexId != previousIndexId || CoreManager.Instance.NeedsSubscriptionReload(handler.UpdatedSubIds))
             {
                 _profilesViewModel.ReloadRequested.Publish();
             }

@@ -88,31 +88,21 @@ public class CoreConfigContextBuilder
 
         var routing = context.RoutingItem;
         var rules = JsonUtils.Deserialize<List<RulesItem>>(routing?.RuleSet) ?? [];
-        var resolved = new List<(RulesItem Rule, string Tag)>();
-        var bindingsChanged = false;
+        var resolved = false;
+        var unresolved = false;
         foreach (var ruleItem in rules.Where(ruleItem =>
                      ruleItem.Enabled && (ruleItem.OutboundProfileId.IsNotEmpty()
                          || !Global.OutboundTags.Contains(ruleItem.OutboundTag))))
         {
-            var oldId = ruleItem.OutboundProfileId;
-            var oldGroup = ruleItem.OutboundSubId;
-            var tag = await ResolveRoutingOutboundAsync(
+            ruleItem.OutboundTag = await ResolveRoutingOutboundAsync(
                 context, ruleItem.OutboundTag, ruleItem.Remarks, false, validatorResult, ruleItem);
-            bindingsChanged |= oldId != ruleItem.OutboundProfileId || oldGroup != ruleItem.OutboundSubId;
-            resolved.Add((ruleItem, tag));
+            unresolved |= ruleItem.OutboundTag == Global.BlockTag;
+            resolved = true;
         }
 
         // Both core generators read RuleSet again. Keep resolved keys local to this build.
-        if (routing != null && resolved.Count > 0)
+        if (routing != null && resolved)
         {
-            if (bindingsChanged)
-            {
-                await ConfigDbHandler.SaveRoutingBindings(routing, rules);
-            }
-            foreach (var (rule, tag) in resolved)
-            {
-                rule.OutboundTag = tag;
-            }
             routing.RuleSet = JsonUtils.Serialize(rules, false);
         }
 
@@ -122,9 +112,10 @@ public class CoreConfigContextBuilder
         {
             routing.FinalOutboundTag = await ResolveRoutingOutboundAsync(
                 context, routing.FinalOutboundTag, null, true, validatorResult);
+            unresolved |= routing.FinalOutboundTag == Global.BlockTag;
         }
 
-        return context;
+        return context with { HasUnresolvedRouting = unresolved };
     }
 
     private static async Task<string> ResolveRoutingOutboundAsync(
@@ -142,19 +133,13 @@ public class CoreConfigContextBuilder
             return Global.BlockTag;
         }
 
-        var ruleOutboundNode = !string.IsNullOrEmpty(profileId) ? await ConfigDbQuery.GetProfileItem(profileId) : null;
-        ruleOutboundNode ??= await ConfigDbQuery.UniqueRoutingProfile(outboundTag, rule?.OutboundSubId);
+        var ruleOutboundNode = await ConfigDbQuery.ResolveBoundProfile(profileId, outboundTag, rule?.OutboundSubId);
         if (ruleOutboundNode == null)
         {
             validatorResult.Warnings.Add(string.Format(ResUI.MsgRoutingBindingBlocked, remarks ?? outboundTag, outboundTag));
             return Global.BlockTag;
         }
 
-        if (rule != null && profileId.IsNotEmpty())
-        {
-            rule.OutboundProfileId = ruleOutboundNode.IndexId;
-            rule.OutboundSubId = ruleOutboundNode.Subid;
-        }
         var key = $"profile:{ruleOutboundNode.IndexId}";
         if (routingContext.AllProxiesMap.ContainsKey($"remark:{key}"))
         {
@@ -363,19 +348,16 @@ public class CoreConfigContextBuilder
         if (includeSubChain)
         {
             var (virtualChainNode, chainValidatorResult) = await BuildSubscriptionChainNodeAsync(node);
+            if (!chainValidatorResult.Success)
+            {
+                return (node, chainValidatorResult);
+            }
             if (virtualChainNode != null)
             {
                 context.AllProxiesMap[virtualChainNode.IndexId] = virtualChainNode;
                 var (resolvedNode, resolvedResult) = await ResolveNodeAsync(context, virtualChainNode, false);
                 resolvedResult.Warnings.InsertRange(0, chainValidatorResult.Warnings);
                 return (resolvedNode, resolvedResult);
-            }
-            // Chain not built but warnings may still exist (e.g. missing profiles)
-            if (chainValidatorResult.Warnings.Count > 0)
-            {
-                var fillResult = await RegisterNodeAsync(context, node);
-                fillResult.Warnings.InsertRange(0, chainValidatorResult.Warnings);
-                return (node, fillResult);
             }
         }
 
@@ -387,7 +369,7 @@ public class CoreConfigContextBuilder
     ///     If the node's subscription defines prev/next profiles, creates a virtual
     ///     <see cref="EConfigType.ProxyChain" /> node that wraps them together.
     ///     Returns <c>null</c> as the chain item when no chain is needed.
-    ///     Any warnings (e.g. missing prev/next profile) are returned in the validator result.
+    ///     Missing, ambiguous and self-referencing hops must not silently shorten the chain.
     /// </summary>
     private static async Task<(ProfileItem? ChainNode, NodeValidatorResult ValidatorResult)>
         BuildSubscriptionChainNodeAsync(ProfileItem node)
@@ -408,24 +390,24 @@ public class CoreConfigContextBuilder
         ProfileItem? prevNode = null;
         ProfileItem? nextNode = null;
 
-        if (!subItem.PrevProfile.IsNullOrEmpty())
+        if (subItem.PrevProfile.IsNotEmpty() || subItem.PrevProfileId.IsNotEmpty())
         {
-            prevNode = await ConfigDbQuery.GetProfileItemViaRemarks(subItem.PrevProfile);
-            if (prevNode == null)
+            prevNode = await ConfigDbQuery.ResolveBoundProfile(subItem.PrevProfileId, subItem.PrevProfile, subItem.PrevProfileSubId);
+            if (prevNode == null || prevNode.IndexId == node.IndexId)
             {
-                result.Warnings.Add(string.Format(ResUI.MsgSubscriptionPrevProfileNotFound, subItem.PrevProfile));
+                result.Errors.Add(string.Format(ResUI.MsgInvalidChainHop, node.Remarks, subItem.PrevProfile));
             }
         }
-        if (!subItem.NextProfile.IsNullOrEmpty())
+        if (subItem.NextProfile.IsNotEmpty() || subItem.NextProfileId.IsNotEmpty())
         {
-            nextNode = await ConfigDbQuery.GetProfileItemViaRemarks(subItem.NextProfile);
-            if (nextNode == null)
+            nextNode = await ConfigDbQuery.ResolveBoundProfile(subItem.NextProfileId, subItem.NextProfile, subItem.NextProfileSubId);
+            if (nextNode == null || nextNode.IndexId == node.IndexId)
             {
-                result.Warnings.Add(string.Format(ResUI.MsgSubscriptionNextProfileNotFound, subItem.NextProfile));
+                result.Errors.Add(string.Format(ResUI.MsgInvalidChainHop, node.Remarks, subItem.NextProfile));
             }
         }
 
-        if (prevNode is null && nextNode is null)
+        if (!result.Success || (prevNode is null && nextNode is null))
         {
             return (null, result);
         }

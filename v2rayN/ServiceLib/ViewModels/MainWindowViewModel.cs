@@ -333,7 +333,7 @@ public partial class MainWindowViewModel : MyReactiveObject
         await ProfileExManager.Instance.Init();
         await CoreManager.Instance.Init(_config, UpdateHandler);
         await CertPemManager.Instance.Init(_config);
-        TaskManager.Instance.RegUpdateTask(_config, UpdateTaskHandler);
+        TaskManager.Instance.RegUpdateTask(_config, UpdateTaskHandler, Reload);
 
         if (_config.GuiItem.EnableStatistics || _config.GuiItem.DisplayRealTimeSpeed)
         {
@@ -568,6 +568,10 @@ public partial class MainWindowViewModel : MyReactiveObject
         {
             var handler = new SubscriptionHandler(_config, blProxy, UpdateTaskHandler);
             await handler.UpdateProcess(subId);
+            if (_config.IndexId == _config.PreIndexId && CoreManager.Instance.NeedsSubscriptionReload(handler.UpdatedSubIds))
+            {
+                await Reload();
+            }
         });
     }
 
@@ -688,6 +692,7 @@ public partial class MainWindowViewModel : MyReactiveObject
                 NoticeManager.Instance.Enqueue(ResUI.CheckServerSettings);
                 return;
             }
+            await ConfigDbHandler.RepairRoutingBindings(await ConfigDbHandler.GetDefaultRouting());
             var allResult = await CoreConfigContextBuilder.BuildAll(_config, profileItem);
             if (NoticeManager.Instance.NotifyValidatorResult(allResult.CombinedValidatorResult) && !allResult.Success)
             {

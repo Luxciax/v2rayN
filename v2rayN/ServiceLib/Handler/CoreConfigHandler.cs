@@ -103,23 +103,34 @@ public static class CoreConfigHandler
         };
         var builderResult = await CoreConfigContextBuilder.Build(config, dummyNode);
         var context = builderResult.Context;
+        var valid = new List<ServerTestItem>();
         foreach (var testItem in selecteds)
         {
+            testItem.AllowTest = false;
             var node = testItem.Profile;
-            var (actNode, _) = await CoreConfigContextBuilder.ResolveNodeAsync(context, node, true);
+            var (actNode, validation) = await CoreConfigContextBuilder.ResolveNodeAsync(context, node, true);
+            if (!validation.Success)
+            {
+                continue;
+            }
+            valid.Add(testItem);
             if (node.IndexId == actNode.IndexId)
             {
                 continue;
             }
             context.ServerTestItemMap[node.IndexId] = actNode.IndexId;
         }
+        if (valid.Count == 0)
+        {
+            return new RetResult { Success = false, Msg = ResUI.SpeedtestingSkip };
+        }
         if (coreType == ECoreType.sing_box)
         {
-            result = new CoreConfigSingboxService(context).GenerateClientSpeedtestConfig(selecteds);
+            result = new CoreConfigSingboxService(context).GenerateClientSpeedtestConfig(valid);
         }
         else if (coreType == ECoreType.Xray)
         {
-            result = new CoreConfigV2rayService(context).GenerateClientSpeedtestConfig(selecteds);
+            result = new CoreConfigV2rayService(context).GenerateClientSpeedtestConfig(valid);
         }
         if (result.Success != true)
         {

@@ -30,8 +30,12 @@ public class SubItem
     public string? ConvertTarget { get; set; }
 
     public string? PrevProfile { get; set; }
+    public string? PrevProfileId { get; set; }
+    public string? PrevProfileSubId { get; set; }
 
     public string? NextProfile { get; set; }
+    public string? NextProfileId { get; set; }
+    public string? NextProfileSubId { get; set; }
 
     public int? PreSocksPort { get; set; }
 

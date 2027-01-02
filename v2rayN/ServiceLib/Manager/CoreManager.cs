@@ -14,6 +14,12 @@ public class CoreManager
 
     private ProcessService? _processService;
     private ProcessService? _processPreService;
+    // Publish a snapshot, never the mutable maps used during config generation.
+    private volatile HashSet<string> _activeSubscriptions = [];
+    private volatile bool _hasUnresolvedRouting;
+
+    public bool NeedsSubscriptionReload(IReadOnlyCollection<string> updated)
+        => updated.Count > 0 && (_hasUnresolvedRouting || _activeSubscriptions.Overlaps(updated));
     private bool _linuxSudo = false;
     private Func<bool, string, Task>? _updateFunc;
     private const string _tag = "CoreHandler";
@@ -106,6 +112,13 @@ public class CoreManager
         }
 
         AppManager.Instance.RunningCoreType = preContext?.RunCoreType ?? mainContext.RunCoreType;
+        var subscriptions = mainContext.AllProxiesMap.Values.Select(p => p.Subid).ToHashSet();
+        if (preContext != null)
+        {
+            subscriptions.UnionWith(preContext.AllProxiesMap.Values.Select(p => p.Subid));
+        }
+        _activeSubscriptions = subscriptions;
+        _hasUnresolvedRouting = mainContext.HasUnresolvedRouting || preContext?.HasUnresolvedRouting == true;
 
         if (_processService != null)
         {
@@ -142,7 +155,12 @@ public class CoreManager
 
         var fileName = string.Format(Global.CoreSpeedtestConfigFileName, Utils.GetGuid(false));
         var configPath = Utils.GetBinConfigPath(fileName);
-        var (context, _) = await CoreConfigContextBuilder.Build(_config, node);
+        var (context, validation) = await CoreConfigContextBuilder.Build(_config, node);
+        if (!validation.Success)
+        {
+            await UpdateFunc(false, string.Join(Environment.NewLine, validation.Errors));
+            return null;
+        }
         var result = await CoreConfigHandler.GenerateClientSpeedtestConfig(_config, context, testItem, configPath);
         if (result.Success != true)
         {
@@ -375,17 +393,22 @@ public class CoreManager
             updateFunc: _updateFunc
         );
 
-        await procService.StartAsync();
-
-        await Task.Delay(100);
-
-        if (procService is null or { HasExited: true })
+        try
         {
-            throw new Exception(ResUI.FailedToRunCore);
+            await procService.StartAsync();
+            await Task.Delay(100);
+            if (procService.HasExited)
+            {
+                throw new Exception($"{ResUI.FailedToRunCore} ({coreInfo.CoreType}, exit {procService.ExitCode})");
+            }
+            AddProcessJob(procService.Handle);
+            return procService;
         }
-        AddProcessJob(procService.Handle);
-
-        return procService;
+        catch
+        {
+            procService.Dispose();
+            throw;
+        }
     }
 
     private void AddProcessJob(nint processHandle)

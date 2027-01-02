@@ -162,6 +162,36 @@ public partial class CoreConfigSingboxService
             .Where(s => s.tag?.StartsWith(Global.SingboxDirectDNSTagPrefix) == true).ToList();
         var remoteDnsList = _coreConfig.dns.servers
             .Where(s => s.tag?.StartsWith(Global.SingboxRemoteDNSTagPrefix) == true).ToList();
+        var routedResolvers = new Dictionary<string, List<Server4Sbox>>();
+
+        List<Server4Sbox> ResolversFor(RulesItem rule)
+        {
+            // Only follow outbounds actually emitted by GenRouting. Keep bootstrap,
+            // explicit local transports, DNS-only rules and built-in modes unchanged.
+            if (rule.OutboundTag is not { } key || rule.RuleType == ERuleType.DNS
+                || !_routedOutbounds.TryGetValue(key, out var outbound))
+            {
+                return remoteDnsList;
+            }
+            if (routedResolvers.TryGetValue(outbound, out var cached))
+            {
+                return cached;
+            }
+            var servers = new List<Server4Sbox>();
+            foreach (var server in remoteDnsList)
+            {
+                if (server.detour != Global.ProxyTag || server.type is "local" or "dhcp")
+                {
+                    servers.Add(server);
+                    continue;
+                }
+                var copy = server.WithDetour($"routed-{routedResolvers.Count + 1}-{server.tag}", outbound);
+                _coreConfig.dns.servers.Add(copy);
+                servers.Add(copy);
+            }
+            routedResolvers.Add(outbound, servers);
+            return servers;
+        }
 
         _coreConfig.dns.rules.Add(new()
         {
@@ -441,7 +471,7 @@ public partial class CoreConfigSingboxService
                     rule4Fake.rewrite_ttl = 1;
                     _coreConfig.dns.rules.Add(rule4Fake);
                 }
-                AddRules(rule, item, remoteDnsList);
+                AddRules(rule, item, ResolversFor(item));
             }
         }
         var useDirectDns = UseDirectDns();

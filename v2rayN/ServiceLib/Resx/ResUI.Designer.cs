@@ -2544,6 +2544,12 @@ namespace ServiceLib.Resx {
             }
         }
         
+        public static string MsgInvalidChainHop {
+            get {
+                return ResourceManager.GetString("MsgInvalidChainHop", resourceCulture);
+            }
+        }
+
         /// <summary>
         ///   Warn that a routing rule cannot resolve its outbound and will block matching traffic.
         /// </summary>

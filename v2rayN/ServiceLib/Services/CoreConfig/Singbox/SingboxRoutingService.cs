@@ -715,6 +715,8 @@ public partial class CoreConfigSingboxService
         return true;
     }
 
+    private readonly Dictionary<string, string> _routedOutbounds = new();
+
     private string GenRoutingUserRuleOutbound(string outboundTag)
     {
         if (Global.OutboundTags.Contains(outboundTag))
@@ -722,6 +724,10 @@ public partial class CoreConfigSingboxService
             return outboundTag;
         }
 
+        if (_routedOutbounds.TryGetValue(outboundTag, out var existing))
+        {
+            return existing;
+        }
         var node = context.AllProxiesMap.GetValueOrDefault($"remark:{outboundTag}");
 
         if (node == null
@@ -736,13 +742,13 @@ public partial class CoreConfigSingboxService
         if (_coreConfig.outbounds.Any(o => o.tag.StartsWith(tag))
             || (_coreConfig.endpoints != null && _coreConfig.endpoints.Any(e => e.tag.StartsWith(tag))))
         {
-            return tag;
+            return _routedOutbounds[outboundTag] = tag;
         }
 
         var proxyOutbounds = new CoreConfigSingboxService(context with { Node = node, }).BuildAllProxyOutbounds(tag);
         FillRangeProxy(proxyOutbounds, _coreConfig, false);
 
-        return tag;
+        return _routedOutbounds[outboundTag] = tag;
     }
 
     private string? GetDefaultDomainResolverStrategy()

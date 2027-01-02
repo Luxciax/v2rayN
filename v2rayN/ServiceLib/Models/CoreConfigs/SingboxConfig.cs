@@ -278,6 +278,14 @@ public class HyRealm4Sbox
 
 public class Server4Sbox : BaseServer4Sbox
 {
+    public Server4Sbox WithDetour(string serverTag, string outbound)
+    {
+        var copy = (Server4Sbox)MemberwiseClone();
+        copy.tag = serverTag;
+        copy.detour = outbound;
+        return copy;
+    }
+
     public string? inet4_range { get; set; }
     public string? inet6_range { get; set; }
     public string? client_subnet { get; set; }

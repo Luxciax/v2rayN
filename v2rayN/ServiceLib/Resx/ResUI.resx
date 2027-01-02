@@ -1701,6 +1701,9 @@ The "Get Certificate" action may fail if a self-signed certificate is used or if
   <data name="MsgRoutingRuleEmptyOutboundTag" xml:space="preserve">
     <value>Routing rule {0} has an empty outbound tag. Fallback to proxy node only.</value>
   </data>
+  <data name="MsgInvalidChainHop" xml:space="preserve">
+    <value>Cannot build the proxy chain for {0}. Select {1} again. It is missing, ambiguous, or refers to the current profile.</value>
+  </data>
   <data name="MsgRoutingBindingBlocked" xml:space="preserve">
     <value>Routing rule {0} cannot resolve a unique usable outbound for {1}. Matching traffic is blocked. Select the profile again.</value>
   </data>

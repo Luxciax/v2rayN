@@ -6,6 +6,7 @@ public class SubscriptionHandler
     private readonly bool _blProxy;
     private readonly Func<bool, string, Task>? _updateFunc;
     private readonly Func<Func<Task>, CancellationToken, Task>? _runMutation;
+    public HashSet<string> UpdatedSubIds { get; } = [];
 
     public SubscriptionHandler(
         Config config,
@@ -105,6 +106,7 @@ public class SubscriptionHandler
                 // Process download result
                 if (await ProcessDownloadResult(item, result, hashCode, cancellationToken))
                 {
+                    UpdatedSubIds.Add(item.Id);
                     successCount++;
                 }
 

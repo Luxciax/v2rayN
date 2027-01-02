@@ -36,6 +36,9 @@ public partial class SubEditViewModel : MyReactiveObject, ICloseable
             if (profileItem != null)
             {
                 PrevProfile = profileItem.Remarks;
+                SelectedSource.PrevProfile = profileItem.Remarks;
+                SelectedSource.PrevProfileId = profileItem.IndexId;
+                SelectedSource.PrevProfileSubId = profileItem.Subid;
             }
         });
         SelectNextProfileCmd = ReactiveCommand.CreateFromTask(async () =>
@@ -44,6 +47,9 @@ public partial class SubEditViewModel : MyReactiveObject, ICloseable
             if (profileItem != null)
             {
                 NextProfile = profileItem.Remarks;
+                SelectedSource.NextProfile = profileItem.Remarks;
+                SelectedSource.NextProfileId = profileItem.IndexId;
+                SelectedSource.NextProfileSubId = profileItem.Subid;
             }
         });
         SaveCmd = ReactiveCommand.CreateFromTask(async () =>
@@ -106,6 +112,14 @@ public partial class SubEditViewModel : MyReactiveObject, ICloseable
 
         SelectedSource.SubItemType = SubItemType;
         SelectedSource.CustomCoreType = Enum.TryParse<ECoreType>(CustomCoreType, out var coreType) ? coreType : null;
+        if (SelectedSource.PrevProfile != PrevProfile)
+        {
+            SelectedSource.PrevProfileId = SelectedSource.PrevProfileSubId = null;
+        }
+        if (SelectedSource.NextProfile != NextProfile)
+        {
+            SelectedSource.NextProfileId = SelectedSource.NextProfileSubId = null;
+        }
         SelectedSource.PrevProfile = PrevProfile;
         SelectedSource.NextProfile = NextProfile;
 

@@ -132,6 +132,15 @@ public class ConfigDbQuery
         return await SQLiteHelper.Instance.TableAsync<ProfileItem>().FirstOrDefaultAsync(it => it.Remarks == remarks);
     }
 
+    public static async Task<ProfileItem?> ResolveBoundProfile(string? id, string? remarks, string? subId)
+    {
+        if (!string.IsNullOrEmpty(id) && await GetProfileItem(id) is { } profile)
+        {
+            return profile;
+        }
+        return await UniqueRoutingProfile(remarks, subId);
+    }
+
     public static async Task<ProfileItem?> UniqueRoutingProfile(string? remarks, string? subId)
     {
         if (remarks.IsNullOrEmpty())

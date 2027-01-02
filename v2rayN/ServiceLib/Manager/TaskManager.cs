@@ -7,15 +7,15 @@ public class TaskManager
     private Config _config;
     private Func<bool, string, Task>? _updateFunc;
 
-    public void RegUpdateTask(Config config, Func<bool, string, Task> updateFunc)
+    public void RegUpdateTask(Config config, Func<bool, string, Task> updateFunc, Func<Task> reload)
     {
         _config = config;
         _updateFunc = updateFunc;
 
-        Task.Run(ScheduledTasks);
+        Task.Run(() => ScheduledTasks(reload));
     }
 
-    private async Task ScheduledTasks()
+    private async Task ScheduledTasks(Func<Task> reload)
     {
         Logging.SaveLog("Setup Scheduled Tasks");
 
@@ -26,7 +26,7 @@ public class TaskManager
             //Execute once 1 minute
             try
             {
-                await UpdateTaskRunSubscription();
+                await UpdateTaskRunSubscription(reload);
             }
             catch (Exception ex)
             {
@@ -84,7 +84,7 @@ public class TaskManager
         }
     }
 
-    private async Task UpdateTaskRunSubscription()
+    private async Task UpdateTaskRunSubscription(Func<Task> reload)
     {
         var updateTime = ((DateTimeOffset)DateTime.Now).ToUnixTimeSeconds();
         var lstSubs = (await ConfigDbQuery.SubscriptionSubItems())?
@@ -99,6 +99,7 @@ public class TaskManager
 
         Logging.SaveLog("Execute update subscription");
 
+        var reloadRoutes = false;
         foreach (var item in lstSubs)
         {
             var handler = new SubscriptionHandler(_config, true, async (success, msg) =>
@@ -110,9 +111,21 @@ public class TaskManager
                 }
             });
             await handler.UpdateProcess(item.Id);
-            item.UpdateTime = updateTime;
-            await ConfigDbHandler.AddSubItem(item);
+            if (_config.IndexId != _config.PreIndexId)
+            {
+                // UpdateTaskHandler already reloaded the default node and its routes.
+                reloadRoutes = false;
+            }
+            else
+            {
+                reloadRoutes |= CoreManager.Instance.NeedsSubscriptionReload(handler.UpdatedSubIds);
+            }
+            await SQLiteHelper.Instance.ExecuteAsync("UPDATE SubItem SET UpdateTime = ? WHERE Id = ?", updateTime, item.Id);
             await Task.Delay(1000);
+        }
+        if (reloadRoutes)
+        {
+            await reload();
         }
     }
 

@@ -9,6 +9,7 @@ public class ProcessService : IDisposable
     public int Id => _process.Id;
     public IntPtr Handle => _process.Handle;
     public bool HasExited => _process.HasExited;
+    public int ExitCode => _process.ExitCode;
 
     public ProcessService(
         string fileName,
@@ -112,7 +113,10 @@ public class ProcessService : IDisposable
         }
         catch (Exception ex)
         {
-            await _updateFunc?.Invoke(true, ex.Message);
+            if (_updateFunc != null)
+            {
+                await _updateFunc(true, ex.Message);
+            }
         }
     }
 
@@ -167,14 +171,16 @@ public class ProcessService : IDisposable
                 _process.Kill();
             }
 
-            _process.Dispose();
         }
         catch (Exception ex)
         {
             _updateFunc?.Invoke(true, ex.Message);
         }
-
-        _isDisposed = true;
-        GC.SuppressFinalize(this);
+        finally
+        {
+            _process.Dispose();
+            _isDisposed = true;
+            GC.SuppressFinalize(this);
+        }
     }
 }

@@ -1695,6 +1695,9 @@
   <data name="MsgRoutingRuleEmptyOutboundTag" xml:space="preserve">
     <value>路由规则 {0} 的出站标签为空，已回退为仅使用代理节点。</value>
   </data>
+  <data name="MsgInvalidChainHop" xml:space="preserve">
+    <value>无法为「{0}」建立代理链。节点「{1}」不存在、重名或指向自身，请重新选择。</value>
+  </data>
   <data name="MsgRoutingBindingBlocked" xml:space="preserve">
     <value>路由规则「{0}」无法为「{1}」确定唯一可用的节点。已阻止匹配的流量，请重新选择节点。</value>
   </data>

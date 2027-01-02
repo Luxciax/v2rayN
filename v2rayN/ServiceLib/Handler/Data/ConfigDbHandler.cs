@@ -2015,38 +2015,67 @@ public static class ConfigDbHandler
         var previous = replaced.ToDictionary(p => p.IndexId);
         foreach (var routing in await ConfigDbQuery.RoutingItems() ?? [])
         {
+            await RepairRoutingBindings(routing, previous, subId);
+        }
+    }
+
+    public static async Task RepairRoutingBindings(RoutingItem? routing,
+        IReadOnlyDictionary<string, ProfileItem>? previous = null, string? subId = null)
+    {
+        // A simultaneous edit wins. Recompute against its new rules once, never overwrite it.
+        for (var attempt = 0; attempt < 2 && routing != null; attempt++)
+        {
             var rules = JsonUtils.Deserialize<List<RulesItem>>(routing.RuleSet);
             if (rules == null)
             {
-                continue;
+                return;
             }
             var changed = false;
             foreach (var rule in rules)
             {
-                if (rule.OutboundProfileId is not { } id || !previous.TryGetValue(id, out var old))
+                if (string.IsNullOrEmpty(rule.OutboundProfileId))
                 {
                     continue;
                 }
-                // Keep the group even if this refresh removed or duplicated the node.
-                rule.OutboundSubId = subId;
-                rule.OutboundTag = old.Remarks;
-                var replacement = await ConfigDbQuery.UniqueRoutingProfile(old.Remarks, subId);
-                rule.OutboundProfileId = replacement?.IndexId ?? id;
-                changed = true;
+                if (previous != null)
+                {
+                    if (!previous.TryGetValue(rule.OutboundProfileId, out var old))
+                    {
+                        continue;
+                    }
+                    // RemoveServers changes old.Subid. Keep the original subscription even
+                    // when this update removed the node or introduced duplicate names.
+                    rule.OutboundSubId = subId;
+                    rule.OutboundTag = old.Remarks;
+                    changed = true;
+                }
+                else if (!rule.Enabled)
+                {
+                    continue;
+                }
+                var profile = await ConfigDbQuery.ResolveBoundProfile(
+                    rule.OutboundProfileId, rule.OutboundTag, rule.OutboundSubId);
+                if (profile != null && (profile.IndexId != rule.OutboundProfileId
+                    || profile.Subid != rule.OutboundSubId || profile.Remarks != rule.OutboundTag))
+                {
+                    rule.OutboundProfileId = profile.IndexId;
+                    rule.OutboundSubId = profile.Subid;
+                    rule.OutboundTag = profile.Remarks;
+                    changed = true;
+                }
             }
-            if (changed)
+            if (!changed || await SQLiteHelper.Instance.ExecuteAsync(
+                "UPDATE RoutingItem SET RuleSet = ? WHERE Id = ? AND RuleSet = ?",
+                JsonUtils.Serialize(rules, false), routing.Id, routing.RuleSet) == 1)
             {
-                await SaveRoutingBindings(routing, rules);
+                return;
             }
+            routing = await ConfigDbQuery.GetRoutingItem(routing.Id);
         }
-    }
-
-    public static async Task SaveRoutingBindings(RoutingItem routing, List<RulesItem> rules)
-    {
-        // Do not overwrite edits made in the routing dialog during a refresh.
-        await SQLiteHelper.Instance.ExecuteAsync(
-            "UPDATE RoutingItem SET RuleSet = ? WHERE Id = ? AND RuleSet = ?",
-            JsonUtils.Serialize(rules, false), routing.Id, routing.RuleSet);
+        if (routing != null)
+        {
+            Logging.SaveLog("Routing bindings changed concurrently; kept the latest saved rules.");
+        }
     }
 
     #region Sub & Group
@@ -2119,6 +2148,17 @@ public static class ConfigDbHandler
             item.Filter = subItem.Filter;
             item.UpdateTime = subItem.UpdateTime;
             item.ConvertTarget = subItem.ConvertTarget;
+            // Legacy clients send only remarks when changing unrelated subscription settings.
+            if (item.PrevProfile != subItem.PrevProfile || subItem.PrevProfileId.IsNotEmpty())
+            {
+                item.PrevProfileId = subItem.PrevProfileId;
+                item.PrevProfileSubId = subItem.PrevProfileSubId;
+            }
+            if (item.NextProfile != subItem.NextProfile || subItem.NextProfileId.IsNotEmpty())
+            {
+                item.NextProfileId = subItem.NextProfileId;
+                item.NextProfileSubId = subItem.NextProfileSubId;
+            }
             item.PrevProfile = subItem.PrevProfile;
             item.NextProfile = subItem.NextProfile;
             item.PreSocksPort = subItem.PreSocksPort;
