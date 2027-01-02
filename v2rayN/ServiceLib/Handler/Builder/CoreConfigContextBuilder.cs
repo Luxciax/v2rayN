@@ -88,17 +88,31 @@ public class CoreConfigContextBuilder
 
         var routing = context.RoutingItem;
         var rules = JsonUtils.Deserialize<List<RulesItem>>(routing?.RuleSet) ?? [];
+        var resolved = new List<(RulesItem Rule, string Tag)>();
+        var bindingsChanged = false;
         foreach (var ruleItem in rules.Where(ruleItem =>
                      ruleItem.Enabled && (ruleItem.OutboundProfileId.IsNotEmpty()
                          || !Global.OutboundTags.Contains(ruleItem.OutboundTag))))
         {
-            ruleItem.OutboundTag = await ResolveRoutingOutboundAsync(
-                context, ruleItem.OutboundTag, ruleItem.Remarks, false, validatorResult, ruleItem.OutboundProfileId);
+            var oldId = ruleItem.OutboundProfileId;
+            var oldGroup = ruleItem.OutboundSubId;
+            var tag = await ResolveRoutingOutboundAsync(
+                context, ruleItem.OutboundTag, ruleItem.Remarks, false, validatorResult, ruleItem);
+            bindingsChanged |= oldId != ruleItem.OutboundProfileId || oldGroup != ruleItem.OutboundSubId;
+            resolved.Add((ruleItem, tag));
         }
 
         // Both core generators read RuleSet again. Keep resolved keys local to this build.
-        if (routing != null && rules.Any(r => r.Enabled && r.OutboundProfileId.IsNotEmpty()))
+        if (routing != null && resolved.Count > 0)
         {
+            if (bindingsChanged)
+            {
+                await ConfigDbHandler.SaveRoutingBindings(routing, rules);
+            }
+            foreach (var (rule, tag) in resolved)
+            {
+                rule.OutboundTag = tag;
+            }
             routing.RuleSet = JsonUtils.Serialize(rules, false);
         }
 
@@ -119,30 +133,32 @@ public class CoreConfigContextBuilder
         string? remarks,
         bool isFinal,
         NodeValidatorResult validatorResult,
-        string? profileId = null)
+        RulesItem? rule = null)
     {
-        if (outboundTag.IsNullOrEmpty())
+        var profileId = rule?.OutboundProfileId;
+        if (outboundTag.IsNullOrEmpty() && profileId.IsNullOrEmpty())
         {
-            validatorResult.Warnings.Add(string.Format(ResUI.MsgRoutingRuleEmptyOutboundTag, remarks));
-            return Global.ProxyTag;
+            validatorResult.Warnings.Add(string.Format(ResUI.MsgRoutingBindingBlocked, remarks, outboundTag));
+            return Global.BlockTag;
         }
 
-        // Do not silently bind a deleted profile to another group with the same name.
-        var key = profileId.IsNotEmpty() ? $"profile:{profileId}" : outboundTag;
+        var ruleOutboundNode = !string.IsNullOrEmpty(profileId) ? await ConfigDbQuery.GetProfileItem(profileId) : null;
+        ruleOutboundNode ??= await ConfigDbQuery.UniqueRoutingProfile(outboundTag, rule?.OutboundSubId);
+        if (ruleOutboundNode == null)
+        {
+            validatorResult.Warnings.Add(string.Format(ResUI.MsgRoutingBindingBlocked, remarks ?? outboundTag, outboundTag));
+            return Global.BlockTag;
+        }
+
+        if (rule != null && profileId.IsNotEmpty())
+        {
+            rule.OutboundProfileId = ruleOutboundNode.IndexId;
+            rule.OutboundSubId = ruleOutboundNode.Subid;
+        }
+        var key = $"profile:{ruleOutboundNode.IndexId}";
         if (routingContext.AllProxiesMap.ContainsKey($"remark:{key}"))
         {
             return key;
-        }
-
-        var ruleOutboundNode = profileId.IsNotEmpty()
-            ? await ConfigDbQuery.GetProfileItem(profileId)
-            : await ConfigDbQuery.GetProfileItemViaRemarks(outboundTag);
-        if (ruleOutboundNode == null)
-        {
-            validatorResult.Warnings.Add(isFinal
-                ? string.Format(ResUI.MsgFinalOutboundNodeNotFound, outboundTag)
-                : string.Format(ResUI.MsgRoutingRuleOutboundNodeNotFound, remarks, outboundTag));
-            return Global.ProxyTag;
         }
 
         var (actRuleNode, ruleNodeValidatorResult) = await ResolveNodeAsync(routingContext, ruleOutboundNode);
@@ -151,10 +167,9 @@ public class CoreConfigContextBuilder
             : string.Format(ResUI.MsgRoutingRuleOutboundNodeWarning, remarks, outboundTag, w)));
         if (!ruleNodeValidatorResult.Success)
         {
-            validatorResult.Warnings.AddRange(ruleNodeValidatorResult.Errors.Select(e => isFinal
-                ? string.Format(ResUI.MsgFinalOutboundNodeError, outboundTag, e)
-                : string.Format(ResUI.MsgRoutingRuleOutboundNodeError, remarks, outboundTag, e)));
-            return Global.ProxyTag;
+            validatorResult.Warnings.AddRange(ruleNodeValidatorResult.Errors);
+            validatorResult.Warnings.Add(string.Format(ResUI.MsgRoutingBindingBlocked, remarks ?? outboundTag, outboundTag));
+            return Global.BlockTag;
         }
 
         routingContext.AllProxiesMap[$"remark:{key}"] = actRuleNode;

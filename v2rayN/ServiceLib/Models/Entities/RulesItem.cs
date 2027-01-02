@@ -8,6 +8,7 @@ public class RulesItem
     public List<string>? InboundTag { get; set; }
     public string? OutboundTag { get; set; }
     public string? OutboundProfileId { get; set; }
+    public string? OutboundSubId { get; set; }
     public List<string>? Ip { get; set; }
     public List<string>? Domain { get; set; }
     public List<string>? Protocol { get; set; }

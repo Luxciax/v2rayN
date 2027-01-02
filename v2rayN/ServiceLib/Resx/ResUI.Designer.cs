@@ -2545,6 +2545,15 @@ namespace ServiceLib.Resx {
         }
         
         /// <summary>
+        ///   Warn that a routing rule cannot resolve its outbound and will block matching traffic.
+        /// </summary>
+        public static string MsgRoutingBindingBlocked {
+            get {
+                return ResourceManager.GetString("MsgRoutingBindingBlocked", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   查找类似 Routing rule {0} outbound node {1} not found. Fallback to proxy node only. 的本地化字符串。
         /// </summary>
         public static string MsgRoutingRuleOutboundNodeNotFound {

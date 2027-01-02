@@ -1964,7 +1964,9 @@ public static class ConfigDbHandler
 
         if (counter > 0 && lstOriSub is { Count: > 0 })
         {
-            await RemoveServers(lstOriSub.Where(item => item.IsSub).ToList());
+            var replaced = lstOriSub.Where(item => item.IsSub).ToList();
+            await RemoveServers(replaced);
+            await RefreshRoutingBindings(subid, replaced);
         }
 
         //Select active node
@@ -2003,6 +2005,49 @@ public static class ConfigDbHandler
     }
 
     #endregion Batch add servers
+
+    private static async Task RefreshRoutingBindings(string subId, List<ProfileItem> replaced)
+    {
+        if (replaced.Count == 0)
+        {
+            return;
+        }
+        var previous = replaced.ToDictionary(p => p.IndexId);
+        foreach (var routing in await ConfigDbQuery.RoutingItems() ?? [])
+        {
+            var rules = JsonUtils.Deserialize<List<RulesItem>>(routing.RuleSet);
+            if (rules == null)
+            {
+                continue;
+            }
+            var changed = false;
+            foreach (var rule in rules)
+            {
+                if (rule.OutboundProfileId is not { } id || !previous.TryGetValue(id, out var old))
+                {
+                    continue;
+                }
+                // Keep the group even if this refresh removed or duplicated the node.
+                rule.OutboundSubId = subId;
+                rule.OutboundTag = old.Remarks;
+                var replacement = await ConfigDbQuery.UniqueRoutingProfile(old.Remarks, subId);
+                rule.OutboundProfileId = replacement?.IndexId ?? id;
+                changed = true;
+            }
+            if (changed)
+            {
+                await SaveRoutingBindings(routing, rules);
+            }
+        }
+    }
+
+    public static async Task SaveRoutingBindings(RoutingItem routing, List<RulesItem> rules)
+    {
+        // Do not overwrite edits made in the routing dialog during a refresh.
+        await SQLiteHelper.Instance.ExecuteAsync(
+            "UPDATE RoutingItem SET RuleSet = ? WHERE Id = ? AND RuleSet = ?",
+            JsonUtils.Serialize(rules, false), routing.Id, routing.RuleSet);
+    }
 
     #region Sub & Group
 

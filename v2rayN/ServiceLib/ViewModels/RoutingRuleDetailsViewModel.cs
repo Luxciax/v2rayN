@@ -3,6 +3,7 @@ namespace ServiceLib.ViewModels;
 public partial class RoutingRuleDetailsViewModel : MyReactiveObject, ICloseable
 {
     private string? _profileId;
+    private string? _profileSubId;
     private string? _profileRemarks;
 
     public event EventHandler? RequestClose;
@@ -77,6 +78,7 @@ public partial class RoutingRuleDetailsViewModel : MyReactiveObject, ICloseable
         RuleType = SelectedSource.RuleType?.ToString();
         OutboundTag = SelectedSource.OutboundTag;
         _profileId = SelectedSource.OutboundProfileId;
+        _profileSubId = SelectedSource.OutboundSubId;
         _profileRemarks = OutboundTag;
         Remarks = SelectedSource.Remarks;
         Port = SelectedSource.Port;
@@ -107,6 +109,7 @@ public partial class RoutingRuleDetailsViewModel : MyReactiveObject, ICloseable
         SelectedSource.RuleType = RuleType.IsNullOrEmpty() ? null : Enum.Parse<ERuleType>(RuleType);
         SelectedSource.OutboundTag = OutboundTag;
         SelectedSource.OutboundProfileId = OutboundTag == _profileRemarks ? _profileId : null;
+        SelectedSource.OutboundSubId = SelectedSource.OutboundProfileId.IsNotEmpty() ? _profileSubId : null;
         SelectedSource.Remarks = Remarks;
         SelectedSource.Port = Port;
         SelectedSource.Network = Network;
@@ -148,6 +151,7 @@ public partial class RoutingRuleDetailsViewModel : MyReactiveObject, ICloseable
         if (profileItem != null)
         {
             _profileId = profileItem.IndexId;
+            _profileSubId = profileItem.Subid;
             _profileRemarks = profileItem.Remarks;
             OutboundTag = profileItem.Remarks;
         }

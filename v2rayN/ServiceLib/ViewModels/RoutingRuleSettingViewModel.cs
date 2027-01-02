@@ -193,6 +193,8 @@ public partial class RoutingRuleSettingViewModel : MyReactiveObject, ICloseable
             {
                 var item2 = JsonUtils.DeepCopy(it);
                 item2.Id = null;
+                item2.OutboundProfileId = null;
+                item2.OutboundSubId = null;
                 lst.Add(item2 ?? new());
             }
         }

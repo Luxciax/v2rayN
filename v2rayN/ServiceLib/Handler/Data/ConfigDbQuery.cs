@@ -132,6 +132,21 @@ public class ConfigDbQuery
         return await SQLiteHelper.Instance.TableAsync<ProfileItem>().FirstOrDefaultAsync(it => it.Remarks == remarks);
     }
 
+    public static async Task<ProfileItem?> UniqueRoutingProfile(string? remarks, string? subId)
+    {
+        if (remarks.IsNullOrEmpty())
+        {
+            return null;
+        }
+        var query = SQLiteHelper.Instance.TableAsync<ProfileItem>().Where(p => p.Remarks == remarks);
+        if (subId != null)
+        {
+            query = query.Where(p => p.Subid == subId);
+        }
+        var matches = await query.Take(2).ToListAsync();
+        return matches.Count == 1 ? matches[0] : null;
+    }
+
     public static async Task<List<RoutingItem>?> RoutingItems()
     {
         return await SQLiteHelper.Instance.TableAsync<RoutingItem>().OrderBy(t => t.Sort).ToListAsync();
